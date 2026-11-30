@@ -6,15 +6,16 @@ import {
   deletePatient,
 } from '../controllers/patient.controller.js';
 import { verifyToken } from '../middlewares/auth.middleware.js';
+import { checkRole } from '../middlewares/rbac.middleware.js';
 
 const router = Router();
 
-// Rutas protegidas con el middleware verifyToken
-router.post('/', verifyToken, createPatient);
-router.get('/', verifyToken, getPatients);
+// Solo el personal clínico y administrativo accede al directorio global de pacientes
+router.use(verifyToken, checkRole(['ADMIN', 'DOCTOR', 'RECEPTIONIST']));
 
-// Rutas con parámetro dinámico :id también protegidas
-router.put('/:id', verifyToken, updatePatient);
-router.delete('/:id', verifyToken, deletePatient);
+router.post('/', createPatient);
+router.get('/', getPatients);
+router.put('/:id', updatePatient);
+router.delete('/:id', deletePatient);
 
 export default router;
