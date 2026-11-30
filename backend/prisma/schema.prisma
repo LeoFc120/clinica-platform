@@ -32,7 +32,7 @@ model User {
 
   // Relaciones
   appointments Appointment[] // Citas donde este usuario es el médico
-  patient      Patient?      // Ficha clínica vinculada si el rol es PATIENT
+  patient      Patient? // Ficha clínica vinculada si el rol es PATIENT
 }
 
 model Patient {
