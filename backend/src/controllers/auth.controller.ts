@@ -29,6 +29,86 @@ export const getStaffUsers = async (_req: Request, res: Response): Promise<void>
   }
 };
 
+export const updateStaffUser = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id ?? '').trim();
+    const { name, email, role, password } = req.body;
+
+    if (!id) {
+      res.status(400).json({ error: 'ID de usuario inválido' });
+      return;
+    }
+
+    const existing = await prisma.user.findUnique({ where: { id } });
+    if (!existing || existing.role === 'PATIENT') {
+      res.status(404).json({ error: 'Miembro del personal no encontrado' });
+      return;
+    }
+
+    if (role !== undefined && !ALLOWED_STAFF_ROLES.includes(role)) {
+      res.status(400).json({
+        error: 'Rol inválido. Solo se permite ADMIN, DOCTOR o RECEPTIONIST.',
+      });
+      return;
+    }
+
+    if (password !== undefined && String(password).trim() !== '' && String(password).length < 6) {
+      res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres' });
+      return;
+    }
+
+    let normalizedEmail: string | undefined;
+    if (email !== undefined) {
+      normalizedEmail = String(email).trim().toLowerCase();
+      if (!normalizedEmail) {
+        res.status(400).json({ error: 'El correo electrónico no puede estar vacío' });
+        return;
+      }
+      const duplicate = await prisma.user.findFirst({
+        where: {
+          email: normalizedEmail,
+          id: { not: id },
+        },
+      });
+      if (duplicate) {
+        res.status(400).json({ error: 'Ese correo electrónico ya está en uso por otro usuario' });
+        return;
+      }
+    }
+
+    let hashedPassword: string | undefined;
+    if (password !== undefined && String(password).trim() !== '') {
+      const salt = await bcrypt.genSalt(10);
+      hashedPassword = await bcrypt.hash(String(password), salt);
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        ...(name !== undefined && String(name).trim() ? { name: String(name).trim() } : {}),
+        ...(normalizedEmail ? { email: normalizedEmail } : {}),
+        ...(role !== undefined ? { role } : {}),
+        ...(hashedPassword ? { password: hashedPassword } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+
+    res.status(200).json({
+      message: 'Datos del personal actualizados correctamente',
+      user: updated,
+    });
+  } catch (error) {
+    console.error('Error en updateStaffUser:', error);
+    res.status(500).json({ error: 'Error interno al actualizar el personal' });
+  }
+};
+
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password, name, role } = req.body;
