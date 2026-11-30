@@ -4,6 +4,30 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../config/prisma.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'secreto_super_seguro';
+const ALLOWED_STAFF_ROLES = ['ADMIN', 'DOCTOR', 'RECEPTIONIST'] as const;
+
+export const getStaffUsers = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const users = await prisma.user.findMany({
+      where: {
+        role: { in: ['ADMIN', 'DOCTOR', 'RECEPTIONIST'] },
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.status(200).json({ data: users });
+  } catch (error) {
+    console.error('Error en getStaffUsers:', error);
+    res.status(500).json({ error: 'Error interno al obtener el personal clínico' });
+  }
+};
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -14,28 +38,38 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Verificar si el usuario ya existe
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    if (String(password).length < 6) {
+      res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
+      return;
+    }
+
+    const assignedRole = role || 'RECEPTIONIST';
+    if (!ALLOWED_STAFF_ROLES.includes(assignedRole)) {
+      res.status(400).json({
+        error: 'Rol inválido. Solo se permite registrar ADMIN, DOCTOR o RECEPTIONIST.',
+      });
+      return;
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingUser) {
       res.status(400).json({ error: 'El correo electrónico ya está registrado' });
       return;
     }
 
-    // Hashear la contraseña
     const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
+    const hashedPassword = await bcrypt.hash(String(password), salt);
 
-    // Crear el usuario en la BD
     const newUser = await prisma.user.create({
       data: {
-        email,
+        email: normalizedEmail,
         password: hashedPassword,
-        name,
-        role: role || 'RECEPTIONIST',
+        name: String(name).trim(),
+        role: assignedRole,
       },
     });
 
-    // Ocultar la contraseña en la respuesta
     const { password: _, ...userWithoutPassword } = newUser;
 
     res.status(201).json({
@@ -57,21 +91,20 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Buscar el usuario por email
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({
+      where: { email: String(email).trim().toLowerCase() },
+    });
     if (!user) {
       res.status(401).json({ error: 'Credenciales inválidas' });
       return;
     }
 
-    // Validar contraseña
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
       res.status(401).json({ error: 'Credenciales inválidas' });
       return;
     }
 
-    // Generar Token JWT (expira en 8 horas)
     const token = jwt.sign({ userId: user.id, email: user.email, role: user.role }, JWT_SECRET, {
       expiresIn: '8h',
     });

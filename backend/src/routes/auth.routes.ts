@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { register, login } from '../controllers/auth.controller.js';
+import { register, login, getStaffUsers } from '../controllers/auth.controller.js';
 import {
   requestPatientOtp,
   verifyAndRegisterPatient,
@@ -9,7 +9,8 @@ import { checkRole } from '../middlewares/rbac.middleware.js';
 
 const router = Router();
 
-// Registro de personal interno (solo ADMIN)
+// Gestión de personal interno (solo ADMIN)
+router.get('/users', verifyToken, checkRole(['ADMIN']), getStaffUsers);
 router.post('/register', verifyToken, checkRole(['ADMIN']), register);
 
 // Inicio de sesión unificado (ADMIN, DOCTOR, RECEPTIONIST, PATIENT)
