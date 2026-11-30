@@ -771,6 +771,7 @@ Criterios de aceptación:
 
 PR: Pendiente
 --------------------------------------------------------
+
 ## TASK-019
 
 Título: Completar CRUD de Citas Médicas (Update & Delete)
@@ -787,11 +788,14 @@ Descripción:
 Implementar los endpoints de actualización (PUT/PATCH) y eliminación (DELETE) en el controlador y las rutas de citas médicas, asegurando que estén protegidos por el middleware `verifyToken`.
 
 Criterios de aceptación:
+
 - [x] Endpoint PUT/PATCH `/api/v1/appointments/:id` actualiza la cita correctamente.
 - [x] Endpoint DELETE `/api/v1/appointments/:id` elimina la cita de la base de datos.
 - [x] Ambas rutas protegidas con `verifyToken`.
 - [x] Compilación exitosa con TypeScript (`npm run build`).
-------------------------------------------------------------------------------------------
+
+---
+
 ## TASK-020
 
 Título:
@@ -825,12 +829,14 @@ Descripción:
 Implementar una capa estricta de validación de entradas utilizando esquemas de Zod e integrar un middleware de Control de Acceso por Roles (RBAC) en las rutas del módulo de citas para asegurar que solo los usuarios autorizados (ADMIN, DOCTOR, PATIENT) puedan ejecutar acciones específicas con payloads validados.
 
 Archivos esperados:
+
 - backend/src/schemas/appointment.schema.ts
 - backend/src/middlewares/validate.middleware.ts
 - backend/src/middlewares/rbac.middleware.ts
 - backend/src/routes/appointment.routes.ts
 
 Criterios de aceptación:
+
 - [x] Esquemas de Zod creados para la validación estricta de creación y actualización de citas.
 - [x] Middleware `validateBody` intercepta peticiones erróneas y responde con HTTP 400 Bad Request estructurado.
 - [x] Middleware `checkRole` restringe endpoints según el rol del JWT (ADMIN, DOCTOR, PATIENT), respondiendo con HTTP 403 Forbidden cuando corresponda.
@@ -839,6 +845,7 @@ Criterios de aceptación:
 - [x] Pruebas automatizadas ejecutadas en verde con Jest (`npm run test`).
 
 Pruebas requeridas:
+
 - [x] Validación de errores 400 Bad Request al enviar payloads inválidos desde Bruno.
 - [x] Validación de acceso denegado (403 Forbidden) al intentar acciones sin el rol requerido.
 - [x] Creación exitosa de citas (201 Created) con datos válidos y token autorizado.
@@ -858,6 +865,7 @@ Fecha de finalización:
 Notas:
 Validado localmente mediante Bruno y pruebas unitarias con Jest.
 ----------------------------------------------------------------------------------------------------------
+
 ## TASK-021
 
 Título:
@@ -891,11 +899,13 @@ Descripción:
 Desarrollar el controlador y las rutas dedicadas para listar a los usuarios con el rol `DOCTOR`, asegurando que la información esté protegida mediante el middleware `verifyToken` y omitiendo datos sensibles como las contraseñas.
 
 Archivos esperados:
+
 - backend/src/controllers/doctor.controller.ts (Nuevo)
 - backend/src/routes/doctor.routes.ts (Nuevo)
 - backend/src/routes/index.ts (Modificado)
 
 Criterios de aceptación:
+
 - [x] Endpoint `GET /api/v1/doctors` implementado utilizando Prisma Client.
 - [x] Filtro aplicado para retornar únicamente usuarios con `role: 'DOCTOR'`.
 - [x] Datos sensibles (contraseñas) excluidos de la respuesta JSON.
@@ -903,6 +913,7 @@ Criterios de aceptación:
 - [x] Compilación exitosa de TypeScript (`npm run build`) y pruebas en verde (`npm run test`).
 
 Pruebas requeridas:
+
 - [x] Validación local del endpoint mediante Bruno enviando un Bearer Token válido, esperando código HTTP 200 OK.
 
 PR:
@@ -954,12 +965,14 @@ Descripción:
 Implementar una capa estricta de validación de entradas utilizando esquemas de Zod e integrar un middleware de Control de Acceso por Roles (RBAC) en las rutas del módulo de citas para asegurar que solo los usuarios autorizados (ADMIN, DOCTOR, PATIENT) puedan ejecutar acciones específicas con payloads validados.
 
 Archivos esperados:
+
 - backend/src/schemas/appointment.schema.ts
 - backend/src/middlewares/validate.middleware.ts
 - backend/src/middlewares/rbac.middleware.ts
 - backend/src/routes/appointment.routes.ts
 
 Criterios de aceptación:
+
 - [x] Esquemas de Zod creados para la validación estricta de creación y actualización de citas.
 - [x] Middleware `validateBody` intercepta peticiones erróneas y responde con HTTP 400 Bad Request estructurado.
 - [x] Middleware `checkRole` restringe endpoints según el rol del JWT (ADMIN, DOCTOR, PATIENT), respondiendo con HTTP 403 Forbidden cuando corresponda.
@@ -968,6 +981,7 @@ Criterios de aceptación:
 - [x] Pruebas automatizadas ejecutadas en verde con Jest (`npm run test`).
 
 Pruebas requeridas:
+
 - [x] Validación de errores 400 Bad Request al enviar payloads inválidos desde Bruno.
 - [x] Validación de acceso denegado (403 Forbidden) al intentar acciones sin el rol requerido.
 - [x] Creación exitosa de citas (201 Created) con datos válidos y token autorizado.
@@ -987,6 +1001,7 @@ Fecha de finalización:
 Notas:
 Validado localmente mediante Bruno y pruebas unitarias con Jest.
 --------------------------------------------------------------------------
+
 ## TASK-022
 
 Título:
@@ -1020,6 +1035,7 @@ Descripción:
 Conectar las vistas principales del frontend (`AppointmentsPage`, `MedicalRecordsPage` y `DashboardPage`) con los endpoints reales del backend (`/api/v1/appointments`, `/api/v1/patients` y `/api/v1/doctors`), corregir el mapeo de campos de PostgreSQL (`date` y `firstName`), implementar modales funcionales para agendar/gestionar citas y notas clínicas, y extraer los estilos de `PatientsPage` a su propio archivo CSS para facilitar el rediseño visual por parte del equipo de UI.
 
 Archivos esperados:
+
 - frontend/src/services/appointment.service.ts
 - frontend/src/pages/Appointments/AppointmentsPage.tsx
 - frontend/src/pages/Dashboard/DashboardPage.tsx
@@ -1028,6 +1044,7 @@ Archivos esperados:
 - frontend/src/pages/Patients/PatientsPage.css
 
 Criterios de aceptación:
+
 - [x] Dashboard muestra métricas reales de pacientes y citas sin errores de fecha (`Invalid Date`) ni nombres indefinidos (`undefined`).
 - [x] Módulo de Citas Médicas permite listar, filtrar (por fecha, médico y estado), crear, actualizar estado y eliminar citas contra la API real.
 - [x] Módulo de Expedientes Clínicos consulta el historial real de citas por paciente y permite registrar nuevas notas médicas.
@@ -1036,6 +1053,7 @@ Criterios de aceptación:
 - [x] Compilación (`npm run build`) y linter (`npm run lint`) ejecutados sin errores.
 
 Pruebas requeridas:
+
 - [x] Validación end-to-end en navegador (localhost:5173) con roles `DOCTOR` y `RECEPTIONIST` verificando persistencia en PostgreSQL.
 
 PR:
@@ -1053,6 +1071,7 @@ Fecha de finalización:
 Notas:
 Lógica de datos y operaciones CRUD completadas y desacopladas de los archivos CSS para que Natali y Juan realicen únicamente mejoras estéticas.
 ---------------------------------------------------------------------
+
 ## TASK-023
 
 Título:
@@ -1083,9 +1102,10 @@ Dependencias:
 TASK-020, TASK-021, ADR-005
 
 Descripción:
-Desarrollar un módulo aislado en `backend/src/modules/whatsapp/` integrado con Meta WhatsApp Cloud API y Gemini Flash (`@google/genai`, modelo `gemini-3.5-flash-lite`) mediante *function calling* para que los pacientes puedan consultar disponibilidad, agendar y cancelar citas médicas por WhatsApp sin acceso directo del LLM a la base de datos.
+Desarrollar un módulo aislado en `backend/src/modules/whatsapp/` integrado con Meta WhatsApp Cloud API y Gemini Flash (`@google/genai`, modelo `gemini-3.5-flash-lite`) mediante _function calling_ para que los pacientes puedan consultar disponibilidad, agendar y cancelar citas médicas por WhatsApp sin acceso directo del LLM a la base de datos.
 
 Archivos esperados:
+
 - backend/prisma/schema.prisma (modelos WhatsappConversation y WhatsappMessage)
 - backend/src/server.ts (montaje de /api/whatsapp y captura de rawBody)
 - backend/src/modules/whatsapp/whatsapp.routes.ts
@@ -1097,14 +1117,16 @@ Archivos esperados:
 - backend/.env.example
 
 Criterios de aceptación:
+
 - [x] Webhook responde verificación `GET` de Meta y valida firma `X-Hub-Signature-256` en `POST`.
-- [x] Idempotencia garantizada por `externalId` único en `WhatsappMessage`, control de *rate limiting* por teléfono (20 mensajes / 10 min) y respuesta `200 OK` inmediata.
+- [x] Idempotencia garantizada por `externalId` único en `WhatsappMessage`, control de _rate limiting_ por teléfono (20 mensajes / 10 min) y respuesta `200 OK` inmediata.
 - [x] Modelos `WhatsappConversation` y `WhatsappMessage` migrados sin alterar `User`, `Patient` ni `Appointment`.
 - [x] Agente utiliza `gemini-3.5-flash-lite` con herramientas (`buscar_paciente`, `listar_horarios_disponibles`, `agendar_cita`, `cancelar_cita`) revalidando disponibilidad en transacción serializable y pertenencia en backend.
 - [x] Solicita confirmación explícita antes de agendar o cancelar y deriva consultas médicas a la clínica.
 - [x] Pruebas unitarias y de integración en Jest (`npm run test`: 2 suites, 9 tests en verde) y compilación (`npm run build`) en verde.
 
 Pruebas requeridas:
+
 - [x] Validación de verificación GET, firma HMAC y 8 escenarios reales por WhatsApp (alta de paciente nuevo, reconocimiento de paciente existente, rechazo de doble reserva, restricción de horario L–V 09:00–17:00, cancelación propia, confirmación explícita, derivación médica e idempotencia) verificados contra PostgreSQL y UI web.
 - [x] Pruebas Jest con herramientas simuladas, control de rate limiting y `supertest` para el webhook.
 
@@ -1123,7 +1145,9 @@ Fecha de finalización:
 Notas:
 Aprobación de esquema BD coordinada con Charbel y reglas de disponibilidad de citas con Roque/Naye. Implementado bajo aislamiento estricto ADR-005 sin modificar rutas /api/v1 ni el frontend.
 -----------------------------------------------------------------
+
 ### [TASK-024] Despliegue Full-Stack en Producción (Neon + Render + Vercel)
+
 - **Estado:** Completada (`DONE`)
 - **Responsable:** Leo (Arquitectura / Integración)
 - **Fecha:** 2026-11-25
@@ -1136,8 +1160,6 @@ Aprobación de esquema BD coordinada con Charbel y reglas de disponibilidad de c
 - **Criterios de aceptación verificados:**
   - Login funcional desde el dominio de Vercel contra la API de Render y persistencia verificada en Neon.
   - Navegación entre vistas protegidas (`/dashboard`, pacientes, citas y expedientes) sin errores 404 al recargar.
-
-
 
 # PLANTILLA PARA NUEVAS TAREAS
 

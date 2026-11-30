@@ -4,6 +4,9 @@ import { prisma } from '../../config/prisma.js';
 
 const WORK_HOURS = [9, 10, 11, 12, 13, 14, 15, 16]; // Lunes a Viernes 09:00 - 17:00 (bloques de 1h)
 const MEXICO_OFFSET_HOURS = 6; // America/Mexico_City (UTC-6 estándar)
+const FRONTEND_BASE_URL = (
+  process.env.FRONTEND_URL || 'https://clinica-platform-front.vercel.app'
+).replace(/\/$/, '');
 
 const normalizePhoneDigits = (phone: string): string => {
   const digits = phone.replace(/\D/g, '');
@@ -40,11 +43,21 @@ const isWeekdayMexico = (dateStr: string): boolean => {
   return dayOfWeek >= 1 && dayOfWeek <= 5;
 };
 
+const buildPortalLinkInfo = (hasWebAccount: boolean) => ({
+  cuentaWebActiva: hasWebAccount,
+  urlPortalWeb: hasWebAccount
+    ? `${FRONTEND_BASE_URL}/login`
+    : `${FRONTEND_BASE_URL}/registro-paciente`,
+  instruccionPortal: hasWebAccount
+    ? `El paciente ya tiene cuenta web activa. Ofrécele entrar a ${FRONTEND_BASE_URL}/login para consultar sus citas e historial clínico.`
+    : `El paciente aún no activa su cuenta web. Ofrécele entrar a ${FRONTEND_BASE_URL}/registro-paciente con este mismo número de teléfono para ver sus citas e historial clínico.`,
+});
+
 export const whatsappToolDeclarations: FunctionDeclaration[] = [
   {
     name: 'buscar_paciente',
     description:
-      'Busca al paciente por el número de teléfono de WhatsApp actual y devuelve sus datos y citas activas (PENDING).',
+      'Busca al paciente por el número de teléfono de WhatsApp actual y devuelve sus datos, estado de cuenta web y citas activas (PENDING).',
     parameters: {
       type: Type.OBJECT,
       properties: {},
@@ -156,6 +169,7 @@ export const executeWhatsappTool = async (
         encontrado: false,
         mensaje:
           'No existe un paciente registrado con este teléfono. Pide su nombre completo y fecha de nacimiento antes de agendar.',
+        ...buildPortalLinkInfo(false),
       };
     }
 
@@ -166,6 +180,7 @@ export const executeWhatsappTool = async (
         nombre: `${patient.firstName} ${patient.lastName}`.trim(),
         telefono: patient.phone,
       },
+      ...buildPortalLinkInfo(Boolean(patient.userId)),
       citasPendientes: patient.appointments.map((apt) => ({
         citaId: apt.id,
         fechaHoraMexico: formatMexicoDateTime(apt.date),
@@ -363,6 +378,7 @@ export const executeWhatsappTool = async (
         fechaHoraMexico: formatMexicoDateTime(result.appointment.date),
         motivo: result.appointment.reason,
         estado: result.appointment.status,
+        ...buildPortalLinkInfo(Boolean(result.patient.userId)),
       };
     } catch (error) {
       const code = error instanceof Error ? error.message : '';
@@ -429,6 +445,7 @@ export const executeWhatsappTool = async (
       medico: appointment.doctor.name,
       fechaHoraMexico: formatMexicoDateTime(appointment.date),
       estado: 'CANCELLED',
+      ...buildPortalLinkInfo(Boolean(patient.userId)),
     };
   }
 

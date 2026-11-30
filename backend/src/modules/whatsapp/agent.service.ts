@@ -5,6 +5,10 @@ import { whatsappToolDeclarations, executeWhatsappTool } from './whatsapp.tools.
 const MAX_HISTORY_MESSAGES = 8;
 const MAX_TOOL_ITERATIONS = 5;
 const SESSION_TIMEOUT_MS = 12 * 60 * 60 * 1000; // 12 horas
+const FRONTEND_BASE_URL = (
+  process.env.FRONTEND_URL || 'https://clinica-platform-front.vercel.app'
+).replace(/\/$/, '');
+
 const FALLBACK_REPLY =
   'En este momento tengo un problema técnico para procesar tu solicitud. Por favor intenta de nuevo en unos minutos o comunícate directamente con la clínica.';
 
@@ -16,11 +20,24 @@ const WELCOME_REPLY = [
   '• *Agendar* una cita médica',
   '• *Consultar o cancelar* tus citas activas',
   '',
+  `🌐 También puedes consultar tus citas e historial clínico en nuestro portal web: ${FRONTEND_BASE_URL}/registro-paciente`,
+  '',
   '¿En qué te puedo ayudar hoy?',
+].join('\n');
+
+const PRICE_POLICY_REPLY = [
+  'Por este medio no cuento con el tabulador de tarifas ni genero cotizaciones.',
+  '',
+  'Los costos de consulta y métodos de pago los confirma directamente nuestro personal de *recepción* en la clínica.',
+  '',
+  'Si deseas, puedo ayudarte a revisar *horarios disponibles* o *agendar tu cita* ahora mismo. ¿Para qué fecha te gustaría consultar?',
 ].join('\n');
 
 const GREETING_REGEX =
   /^(hola+|buen[oa]s(\s+(dias|días|tardes|noches))?|que\s+tal|qué\s+tal|hey|hi|hello|inicio|empezar|menu|menú|ayuda|info|informacion|información)[!?.¡¿\s]*$/i;
+
+const PRICE_ONLY_REGEX =
+  /^(cu[aá]nto\s+(cuesta|vale|cobran|sale|es)(\s+(la|una)\s+consulta)?|qu[eé]\s+(precio|costo|tarifa)\s+(tiene|manejan)(\s+(la|una)\s+consulta)?|precios?|costos?|tarifas?)[?¿!.\s]*$/i;
 
 const getCurrentMexicoDateInfo = (): string => {
   const nowMexico = new Date(Date.now() - 6 * 60 * 60 * 1000);
@@ -46,7 +63,9 @@ const buildSystemInstruction = (senderPhone: string): string => {
     '5. Si encontrado=false, pide en un mensaje: nombre completo, fecha de nacimiento (YYYY-MM-DD) y motivo antes de agendar_cita.',
     '6. NUNCA ejecutes agendar_cita ni cancelar_cita sin mostrar resumen (médico, fecha, hora) y recibir confirmación explícita ("sí", "confirmo").',
     '7. No des diagnósticos ni medicamentos; deriva cualquier síntoma a agendar consulta médica.',
-    '8. Convierte fechas relativas a YYYY-MM-DD según la fecha actual.',
+    '8. NUNCA inventes, estimes ni menciones precios, costos, tarifas o métodos de pago; indica que los costos los proporciona directamente el personal de recepción en clínica.',
+    '9. Convierte fechas relativas a YYYY-MM-DD según la fecha actual.',
+    `10. Cuando completes agendar_cita, cancelar_cita o muestres sus citas activas, incluye al final el enlace urlPortalWeb devuelto por la herramienta (o ${FRONTEND_BASE_URL}/registro-paciente) invitando al paciente a revisar sus citas e historial clínico en la web.`,
   ].join('\n');
 };
 
@@ -137,6 +156,18 @@ export const processIncomingWhatsappMessage = async (
     return WELCOME_REPLY;
   }
 
+  // 3.2 Ahorro de tokens y guardrail estricto: consultas directas de precios/tarifas
+  if (PRICE_ONLY_REGEX.test(cleanText)) {
+    await prisma.whatsappMessage.create({
+      data: {
+        conversationId: conversation.id,
+        role: 'assistant',
+        content: PRICE_POLICY_REPLY,
+      },
+    });
+    return PRICE_POLICY_REPLY;
+  }
+
   // 4. Cargar historial reciente de la sesión activa y asegurar alternancia 'user'/'model'
   const sessionCutoff = isNewOrExpiredSession
     ? new Date(now.getTime() - 60 * 1000)
@@ -199,7 +230,6 @@ export const processIncomingWhatsappMessage = async (
         break;
       }
 
-      // Preservamos los parts completos del modelo (incluye thoughtSignature en Gemini 3.x)
       const candidateParts = response.candidates?.[0]?.content?.parts;
       const modelParts: Part[] =
         candidateParts && candidateParts.length > 0
@@ -238,7 +268,6 @@ export const processIncomingWhatsappMessage = async (
         });
       }
 
-      // Respuesta de herramientas siempre en turno con rol 'user'
       contents.push({ role: 'user', parts: responseParts });
     }
 
