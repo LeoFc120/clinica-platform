@@ -11,6 +11,7 @@ enum Role {
   ADMIN
   DOCTOR
   RECEPTIONIST
+  PATIENT
 }
 
 enum AppointmentStatus {
@@ -31,6 +32,7 @@ model User {
 
   // Relaciones
   appointments Appointment[] // Citas donde este usuario es el médico
+  patient      Patient?      // Ficha clínica vinculada si el rol es PATIENT
 }
 
 model Patient {
@@ -40,10 +42,12 @@ model Patient {
   dateOfBirth DateTime
   phone       String?
   email       String?  @unique
+  userId      String?  @unique
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   // Relaciones
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   appointments Appointment[]
 }
 

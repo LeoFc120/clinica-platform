@@ -1,17 +1,31 @@
-import type { Request, Response, NextFunction } from 'express';
+import type { Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma.js';
+import type { AuthRequest } from '../middlewares/auth.middleware.js';
 
 // Crear una nueva cita
-export const createAppointment = async (req: Request, res: Response, next: NextFunction) => {
+export const createAppointment = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { date, reason, patientId, doctorId, status } = req.body;
+    const role = req.user?.role;
+    const userId = req.user?.userId;
+
+    // La recepcionista no puede registrar notas clínicas / consultas completadas en expedientes
+    if (role === 'RECEPTIONIST' && status === 'COMPLETED') {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Acceso denegado: Recepción no tiene permisos para registrar notas clínicas.',
+      });
+    }
+
+    // Un doctor solo puede crear citas asignadas a sí mismo
+    const assignedDoctorId = role === 'DOCTOR' && userId ? userId : doctorId;
 
     const newAppointment = await prisma.appointment.create({
       data: {
-        date: new Date(date), // Aseguramos que sea un objeto Date válido
+        date: new Date(date),
         reason,
         patientId,
-        doctorId,
+        doctorId: assignedDoctorId,
         status: status || 'PENDING',
       },
     });
@@ -21,24 +35,43 @@ export const createAppointment = async (req: Request, res: Response, next: NextF
       data: newAppointment,
     });
   } catch (error) {
-    next(error); // Pasamos el error al errorHandler global
+    next(error);
   }
 };
 
-// Obtener todas las citas
-export const getAppointments = async (req: Request, res: Response, next: NextFunction) => {
+// Obtener citas filtradas estrictamente por rol del JWT
+export const getAppointments = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
+    const role = req.user?.role;
+    const userId = req.user?.userId;
+    const queryDoctorId = typeof req.query.doctorId === 'string' ? req.query.doctorId : undefined;
+
+    if (!role || !userId) {
+      return res.status(401).json({ status: 'error', message: 'Usuario no autenticado' });
+    }
+
+    let whereClause: Record<string, unknown> = {};
+
+    if (role === 'DOCTOR') {
+      whereClause = { doctorId: userId };
+    } else if (role === 'PATIENT') {
+      whereClause = { patient: { userId } };
+    } else if ((role === 'RECEPTIONIST' || role === 'ADMIN') && queryDoctorId) {
+      whereClause = { doctorId: queryDoctorId };
+    }
+
     const appointments = await prisma.appointment.findMany({
+      where: whereClause,
       include: {
         patient: {
-          select: { firstName: true, lastName: true, phone: true }, // Solo traemos datos relevantes
+          select: { id: true, firstName: true, lastName: true, phone: true },
         },
         doctor: {
-          select: { name: true, role: true },
+          select: { id: true, name: true, role: true },
         },
       },
       orderBy: {
-        date: 'asc', // Ordenamos de la más próxima a la más lejana
+        date: 'asc',
       },
     });
 
@@ -50,19 +83,21 @@ export const getAppointments = async (req: Request, res: Response, next: NextFun
   }
 };
 
-// Obtener una cita por su ID
-export const getAppointmentById = async (req: Request, res: Response, next: NextFunction) => {
+// Obtener una cita por su ID validando pertenencia
+export const getAppointmentById = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
+    const role = req.user?.role;
+    const userId = req.user?.userId;
 
     const appointment = await prisma.appointment.findUnique({
       where: { id: String(id) },
       include: {
         patient: {
-          select: { firstName: true, lastName: true, phone: true },
+          select: { id: true, firstName: true, lastName: true, phone: true, userId: true },
         },
         doctor: {
-          select: { name: true, role: true },
+          select: { id: true, name: true, role: true },
         },
       },
     });
@@ -71,6 +106,20 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
       return res.status(404).json({
         status: 'error',
         message: 'Cita no encontrada',
+      });
+    }
+
+    if (role === 'DOCTOR' && appointment.doctorId !== userId) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Acceso denegado: Esta cita pertenece a otro médico.',
+      });
+    }
+
+    if (role === 'PATIENT' && appointment.patient.userId !== userId) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Acceso denegado: No puedes consultar citas de otro paciente.',
       });
     }
 
@@ -84,12 +133,13 @@ export const getAppointmentById = async (req: Request, res: Response, next: Next
 };
 
 // Actualizar una cita existente
-export const updateAppointment = async (req: Request, res: Response, next: NextFunction) => {
+export const updateAppointment = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const { date, reason, patientId, doctorId, status } = req.body;
+    const role = req.user?.role;
+    const userId = req.user?.userId;
 
-    // Verificar si la cita existe
     const existingAppointment = await prisma.appointment.findUnique({
       where: { id: String(id) },
     });
@@ -101,7 +151,33 @@ export const updateAppointment = async (req: Request, res: Response, next: NextF
       });
     }
 
-    // Actualizar la cita
+    // Un doctor solo puede actualizar sus propias citas y no reasignarlas a otro médico
+    if (role === 'DOCTOR') {
+      if (existingAppointment.doctorId !== userId) {
+        return res.status(403).json({
+          status: 'error',
+          message: 'Acceso denegado: Solo puedes gestionar tus propias citas.',
+        });
+      }
+      if (doctorId && doctorId !== userId) {
+        return res.status(403).json({
+          status: 'error',
+          message: 'Acceso denegado: No puedes reasignar la cita a otro médico.',
+        });
+      }
+    }
+
+    // La recepcionista no puede marcar citas como completadas (expediente clínico) ni editar una ya completada
+    if (role === 'RECEPTIONIST') {
+      if (status === 'COMPLETED' || existingAppointment.status === 'COMPLETED') {
+        return res.status(403).json({
+          status: 'error',
+          message:
+            'Acceso denegado: Recepción no tiene permisos para modificar expedientes o consultas completadas.',
+        });
+      }
+    }
+
     const updatedAppointment = await prisma.appointment.update({
       where: { id: String(id) },
       data: {
@@ -123,12 +199,12 @@ export const updateAppointment = async (req: Request, res: Response, next: NextF
   }
 };
 
-// Eliminar (o cancelar) una cita
-export const deleteAppointment = async (req: Request, res: Response, next: NextFunction) => {
+// Eliminar una cita
+export const deleteAppointment = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
+    const role = req.user?.role;
 
-    // Verificar si la cita existe
     const existingAppointment = await prisma.appointment.findUnique({
       where: { id: String(id) },
     });
@@ -140,7 +216,13 @@ export const deleteAppointment = async (req: Request, res: Response, next: NextF
       });
     }
 
-    // Eliminar la cita de la base de datos
+    if (role === 'RECEPTIONIST' && existingAppointment.status === 'COMPLETED') {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Acceso denegado: Recepción no puede eliminar registros clínicos completados.',
+      });
+    }
+
     await prisma.appointment.delete({
       where: { id: String(id) },
     });
