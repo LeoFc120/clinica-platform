@@ -19,22 +19,22 @@ router.use(verifyToken);
 // Rutas protegidas con control de roles (RBAC) y validación de datos (Zod)
 router.post(
   '/',
-  checkRole(['ADMIN', 'DOCTOR', 'PATIENT']),
+  checkRole(['ADMIN', 'DOCTOR', 'RECEPTIONIST']),
   validateBody(createAppointmentSchema),
   createAppointment
 );
 
-router.get('/', checkRole(['ADMIN', 'DOCTOR', 'PATIENT']), getAppointments);
+router.get('/', checkRole(['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT']), getAppointments);
 
-router.get('/:id', checkRole(['ADMIN', 'DOCTOR', 'PATIENT']), getAppointmentById);
+router.get('/:id', checkRole(['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT']), getAppointmentById);
 
 router.put(
   '/:id',
-  checkRole(['ADMIN', 'DOCTOR']),
+  checkRole(['ADMIN', 'DOCTOR', 'RECEPTIONIST']),
   validateBody(updateAppointmentSchema),
   updateAppointment
 );
 
-router.delete('/:id', checkRole(['ADMIN']), deleteAppointment);
+router.delete('/:id', checkRole(['ADMIN', 'RECEPTIONIST']), deleteAppointment);
 
 export default router;
