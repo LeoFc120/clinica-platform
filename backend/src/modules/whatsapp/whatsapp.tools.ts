@@ -2,7 +2,7 @@ import { Type, type FunctionDeclaration } from '@google/genai';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 
-const WORK_HOURS = [9, 10, 11, 12, 13, 14, 15, 16]; // Lunes a Viernes 09:00 - 17:00 (bloques de 1h)
+const FALLBACK_WORK_HOURS = [9, 10, 11, 12, 13, 14, 15, 16]; // Respaldo si el médico aún no configura DoctorSchedule
 const MEXICO_OFFSET_HOURS = 6; // America/Mexico_City (UTC-6 estándar)
 const FRONTEND_BASE_URL = (
   process.env.FRONTEND_URL || 'https://clinica-platform-front.vercel.app'
@@ -16,13 +16,32 @@ const normalizePhoneDigits = (phone: string): string => {
   return digits;
 };
 
-const buildMexicoDateUtc = (dateStr: string, hourLocal: number): Date | null => {
+const timeToMinutes = (hhmm: string): number => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+
+const minutesToTime = (totalMinutes: number): string => {
+  const h = Math.floor(totalMinutes / 60)
+    .toString()
+    .padStart(2, '0');
+  const m = (totalMinutes % 60).toString().padStart(2, '0');
+  return `${h}:${m}`;
+};
+
+const buildMexicoDateUtc = (
+  dateStr: string,
+  hourLocal: number,
+  minuteLocal: number = 0
+): Date | null => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]) - 1;
   const day = Number(match[3]);
-  const utcDate = new Date(Date.UTC(year, month, day, hourLocal + MEXICO_OFFSET_HOURS, 0, 0, 0));
+  const utcDate = new Date(
+    Date.UTC(year, month, day, hourLocal + MEXICO_OFFSET_HOURS, minuteLocal, 0, 0)
+  );
   return Number.isNaN(utcDate.getTime()) ? null : utcDate;
 };
 
@@ -33,14 +52,14 @@ const formatMexicoDateTime = (utcDate: Date): string => {
   const mm = String(local.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(local.getUTCDate()).padStart(2, '0');
   const hh = String(local.getUTCHours()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd} ${hh}:00`;
+  const min = String(local.getUTCMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 };
 
-const isWeekdayMexico = (dateStr: string): boolean => {
-  const noonUtc = buildMexicoDateUtc(dateStr, 12);
-  if (!noonUtc) return false;
-  const dayOfWeek = noonUtc.getUTCDay(); // 0 = Domingo, 6 = Sábado
-  return dayOfWeek >= 1 && dayOfWeek <= 5;
+const getMexicoDayOfWeek = (dateStr: string): number | null => {
+  const noonUtc = buildMexicoDateUtc(dateStr, 12, 0);
+  if (!noonUtc) return null;
+  return noonUtc.getUTCDay(); // 0 = Domingo, 1 = Lunes ... 6 = Sábado
 };
 
 const buildPortalLinkInfo = (hasWebAccount: boolean) => ({
@@ -49,8 +68,8 @@ const buildPortalLinkInfo = (hasWebAccount: boolean) => ({
     ? `${FRONTEND_BASE_URL}/login`
     : `${FRONTEND_BASE_URL}/registro-paciente`,
   instruccionPortal: hasWebAccount
-    ? `El paciente ya tiene cuenta web activa. Ofrécele entrar a ${FRONTEND_BASE_URL}/login para consultar sus citas e historial clínico.`
-    : `El paciente aún no activa su cuenta web. Ofrécele entrar a ${FRONTEND_BASE_URL}/registro-paciente con este mismo número de teléfono para ver sus citas e historial clínico.`,
+    ? `El paciente ya tiene cuenta web activa. Usa únicamente ${FRONTEND_BASE_URL}/login si compartes enlace del portal.`
+    : `Si el paciente desea ver sus citas o historial web, puede activar su cuenta en ${FRONTEND_BASE_URL}/registro-paciente con este mismo teléfono.`,
 });
 
 export const whatsappToolDeclarations: FunctionDeclaration[] = [
@@ -66,17 +85,17 @@ export const whatsappToolDeclarations: FunctionDeclaration[] = [
   {
     name: 'listar_horarios_disponibles',
     description:
-      'Lista los médicos disponibles y los horarios libres (Lunes a Viernes 09:00 a 16:00, hora de México) para una fecha YYYY-MM-DD.',
+      'Lista los médicos disponibles, su especialidad y los horarios libres reales configurados por cada médico (hora de México) para una fecha YYYY-MM-DD.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         fecha: {
           type: Type.STRING,
-          description: 'Fecha a consultar en formato YYYY-MM-DD (ejemplo: 2026-11-27).',
+          description: 'Fecha a consultar en formato YYYY-MM-DD (ejemplo: 2026-12-03).',
         },
         medico: {
           type: Type.STRING,
-          description: 'Nombre parcial o ID opcional del médico a filtrar.',
+          description: 'Nombre parcial, especialidad o ID opcional del médico a filtrar.',
         },
       },
       required: ['fecha'],
@@ -85,7 +104,7 @@ export const whatsappToolDeclarations: FunctionDeclaration[] = [
   {
     name: 'agendar_cita',
     description:
-      'Agenda una cita médica validando disponibilidad en tiempo real. Si el paciente aún no está registrado, requiere nombreCompleto y fechaNacimiento.',
+      'Agenda una cita médica validando disponibilidad real del médico en tiempo real. Si el paciente aún no está registrado, requiere nombreCompleto y fechaNacimiento.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -99,7 +118,8 @@ export const whatsappToolDeclarations: FunctionDeclaration[] = [
         },
         hora: {
           type: Type.STRING,
-          description: 'Hora en formato HH:00 (24h, entre 09:00 y 16:00, ejemplo: 10:00).',
+          description:
+            'Hora exacta en formato HH:mm (24h, obtenida de horariosLibres, ejemplo: 10:00 o 10:30).',
         },
         motivo: {
           type: Type.STRING,
@@ -150,7 +170,7 @@ const findPatientBySenderPhone = async (senderPhone: string) => {
     include: {
       appointments: {
         where: { status: 'PENDING' },
-        include: { doctor: { select: { id: true, name: true } } },
+        include: { doctor: { select: { id: true, name: true, specialty: true } } },
         orderBy: { date: 'asc' },
       },
     },
@@ -185,6 +205,7 @@ export const executeWhatsappTool = async (
         citaId: apt.id,
         fechaHoraMexico: formatMexicoDateTime(apt.date),
         medico: apt.doctor.name,
+        especialidad: apt.doctor.specialty || 'Medicina General',
         motivo: apt.reason,
         estado: apt.status,
       })),
@@ -195,31 +216,47 @@ export const executeWhatsappTool = async (
     const fecha = String(args.fecha ?? '').trim();
     const medicoFiltro = args.medico ? String(args.medico).trim().toLowerCase() : '';
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+    const dayOfWeek = getMexicoDayOfWeek(fecha);
+    if (dayOfWeek === null) {
       return { error: 'Formato de fecha inválido. Usa YYYY-MM-DD.' };
     }
 
-    if (!isWeekdayMexico(fecha)) {
-      return {
-        fecha,
-        disponible: false,
-        mensaje: 'La clínica atiende únicamente de Lunes a Viernes de 09:00 a 17:00.',
-      };
-    }
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
-    const doctors = await prisma.user.findMany({
+    const doctorsRaw = await prisma.user.findMany({
       where: {
         role: 'DOCTOR',
         ...(medicoFiltro
           ? {
-              OR: [{ id: medicoFiltro }, { name: { contains: medicoFiltro, mode: 'insensitive' } }],
+              OR: [
+                { id: medicoFiltro },
+                { name: { contains: medicoFiltro, mode: 'insensitive' } },
+                { specialty: { contains: medicoFiltro, mode: 'insensitive' } },
+              ],
             }
           : {}),
       },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        specialty: true,
+        schedules: {
+          orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+        },
+      },
+      orderBy: { name: 'asc' },
     });
 
+    const doctors = Array.isArray(doctorsRaw) ? doctorsRaw : [];
+
     if (doctors.length === 0) {
+      if (isWeekend) {
+        return {
+          fecha,
+          disponible: false,
+          mensaje: 'La clínica atiende únicamente de Lunes a Viernes de 09:00 a 17:00.',
+        };
+      }
       return {
         fecha,
         disponible: false,
@@ -227,10 +264,10 @@ export const executeWhatsappTool = async (
       };
     }
 
-    const dayStartUtc = buildMexicoDateUtc(fecha, 0)!;
-    const dayEndUtc = buildMexicoDateUtc(fecha, 24)!;
+    const dayStartUtc = buildMexicoDateUtc(fecha, 0, 0)!;
+    const dayEndUtc = buildMexicoDateUtc(fecha, 24, 0)!;
 
-    const existingAppointments = await prisma.appointment.findMany({
+    const existingAppointmentsRaw = await prisma.appointment.findMany({
       where: {
         doctorId: { in: doctors.map((d) => d.id) },
         status: { not: 'CANCELLED' },
@@ -239,33 +276,85 @@ export const executeWhatsappTool = async (
       select: { doctorId: true, date: true },
     });
 
-    const now = new Date();
+    const existingAppointments = Array.isArray(existingAppointmentsRaw)
+      ? existingAppointmentsRaw
+      : [];
+
+    const nowMs = Date.now();
+
     const agendaPorMedico = doctors.map((doc) => {
-      const busyHours = new Set(
+      const busyMinutes = new Set(
         existingAppointments
           .filter((a) => a.doctorId === doc.id)
           .map((a) => {
             const localMs = a.date.getTime() - MEXICO_OFFSET_HOURS * 60 * 60 * 1000;
-            return new Date(localMs).getUTCHours();
+            const localDate = new Date(localMs);
+            return localDate.getUTCHours() * 60 + localDate.getUTCMinutes();
           })
       );
 
-      const horariosLibres = WORK_HOURS.filter((hour) => {
-        if (busyHours.has(hour)) return false;
-        const slotUtc = buildMexicoDateUtc(fecha, hour)!;
-        return slotUtc.getTime() > now.getTime();
-      }).map((h) => `${String(h).padStart(2, '0')}:00`);
+      const schedules = Array.isArray(doc.schedules) ? doc.schedules : [];
+      const hasConfiguredSchedules = schedules.length > 0;
+      const horariosLibres: string[] = [];
+
+      if (hasConfiguredSchedules) {
+        const activeDayBlocks = schedules.filter((s) => s.dayOfWeek === dayOfWeek && s.isActive);
+
+        for (const block of activeDayBlocks) {
+          const startMin = timeToMinutes(block.startTime);
+          const endMin = timeToMinutes(block.endTime);
+          const step = block.slotDuration && block.slotDuration >= 10 ? block.slotDuration : 30;
+
+          for (let current = startMin; current + step <= endMin; current += step) {
+            if (busyMinutes.has(current)) continue;
+            const hourLocal = Math.floor(current / 60);
+            const minuteLocal = current % 60;
+            const slotUtc = buildMexicoDateUtc(fecha, hourLocal, minuteLocal);
+            if (slotUtc && slotUtc.getTime() > nowMs) {
+              const formatted = minutesToTime(current);
+              if (!horariosLibres.includes(formatted)) {
+                horariosLibres.push(formatted);
+              }
+            }
+          }
+        }
+      } else if (!isWeekend) {
+        for (const hour of FALLBACK_WORK_HOURS) {
+          const currentMin = hour * 60;
+          if (busyMinutes.has(currentMin)) continue;
+          const slotUtc = buildMexicoDateUtc(fecha, hour, 0);
+          if (slotUtc && slotUtc.getTime() > nowMs) {
+            horariosLibres.push(`${String(hour).padStart(2, '0')}:00`);
+          }
+        }
+      }
 
       return {
         doctorId: doc.id,
         medico: doc.name,
+        especialidad: doc.specialty || 'Medicina General',
+        disponibleEseDia: horariosLibres.length > 0,
         horariosLibres,
       };
     });
 
+    const anyAvailable = agendaPorMedico.some((d) => d.horariosLibres.length > 0);
+    const anyCustomSchedule = doctors.some(
+      (d) => Array.isArray(d.schedules) && d.schedules.length > 0
+    );
+
+    if (isWeekend && !anyCustomSchedule && !anyAvailable) {
+      return {
+        fecha,
+        disponible: false,
+        mensaje: 'La clínica atiende únicamente de Lunes a Viernes de 09:00 a 17:00.',
+      };
+    }
+
     return {
       fecha,
       zonaHoraria: 'America/Mexico_City',
+      hayDisponibilidad: anyAvailable,
       medicos: agendaPorMedico,
     };
   }
@@ -278,33 +367,74 @@ export const executeWhatsappTool = async (
     const nombreCompleto = args.nombreCompleto ? String(args.nombreCompleto).trim() : '';
     const fechaNacimientoRaw = args.fechaNacimiento ? String(args.fechaNacimiento).trim() : '';
 
-    const hourMatch = /^(\d{1,2}):00$/.exec(horaRaw);
-    const hourLocal = hourMatch ? Number(hourMatch[1]) : -1;
+    const timeMatch = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(horaRaw);
+    const hourLocal = timeMatch ? Number(timeMatch[1]) : -1;
+    const minuteLocal = timeMatch ? Number(timeMatch[2]) : -1;
+    const requestedMinutes = hourLocal * 60 + minuteLocal;
 
-    if (!doctorId || !isWeekdayMexico(fecha) || !WORK_HOURS.includes(hourLocal)) {
+    const dayOfWeek = getMexicoDayOfWeek(fecha);
+
+    if (!doctorId || dayOfWeek === null || hourLocal < 0) {
       return {
         exito: false,
-        error:
-          'Parámetros inválidos. Verifica doctorId, fecha hábil (Lunes a Viernes) y hora entre 09:00 y 16:00.',
+        error: 'Parámetros inválidos. Verifica doctorId, fecha (YYYY-MM-DD) y hora (HH:mm).',
       };
     }
 
-    const slotStartUtc = buildMexicoDateUtc(fecha, hourLocal)!;
+    const slotStartUtc = buildMexicoDateUtc(fecha, hourLocal, minuteLocal)!;
     if (slotStartUtc.getTime() <= Date.now()) {
       return { exito: false, error: 'No se pueden agendar citas en fechas u horas pasadas.' };
     }
-    const slotEndUtc = new Date(slotStartUtc.getTime() + 60 * 60 * 1000);
 
     try {
       const result = await prisma.$transaction(
         async (tx) => {
           const doctor = await tx.user.findFirst({
             where: { id: doctorId, role: 'DOCTOR' },
-            select: { id: true, name: true },
+            select: {
+              id: true,
+              name: true,
+              specialty: true,
+              schedules: true,
+            },
           });
           if (!doctor) {
             throw new Error('DOCTOR_NOT_FOUND');
           }
+
+          const schedules = Array.isArray(doctor.schedules) ? doctor.schedules : [];
+          let slotDurationMinutes = 30;
+
+          if (schedules.length > 0) {
+            const matchingBlock = schedules.find((block) => {
+              if (block.dayOfWeek !== dayOfWeek || !block.isActive) return false;
+              const start = timeToMinutes(block.startTime);
+              const end = timeToMinutes(block.endTime);
+              const step = block.slotDuration || 30;
+              return (
+                requestedMinutes >= start &&
+                requestedMinutes + step <= end &&
+                (requestedMinutes - start) % step === 0
+              );
+            });
+
+            if (!matchingBlock) {
+              throw new Error('OUT_OF_SCHEDULE');
+            }
+            slotDurationMinutes = matchingBlock.slotDuration || 30;
+          } else {
+            if (
+              dayOfWeek < 1 ||
+              dayOfWeek > 5 ||
+              !FALLBACK_WORK_HOURS.includes(hourLocal) ||
+              minuteLocal !== 0
+            ) {
+              throw new Error('OUT_OF_SCHEDULE');
+            }
+            slotDurationMinutes = 60;
+          }
+
+          const slotEndUtc = new Date(slotStartUtc.getTime() + slotDurationMinutes * 60 * 1000);
 
           const conflict = await tx.appointment.findFirst({
             where: {
@@ -370,11 +500,20 @@ export const executeWhatsappTool = async (
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
       );
 
+      if (!result || !result.appointment) {
+        return {
+          exito: false,
+          error:
+            'El médico no atiende en ese día u horario. Consulta listar_horarios_disponibles para ofrecer sus horarios reales.',
+        };
+      }
+
       return {
         exito: true,
         citaId: result.appointment.id,
         paciente: `${result.patient.firstName} ${result.patient.lastName}`.trim(),
         medico: result.doctor.name,
+        especialidad: result.doctor.specialty || 'Medicina General',
         fechaHoraMexico: formatMexicoDateTime(result.appointment.date),
         motivo: result.appointment.reason,
         estado: result.appointment.status,
@@ -382,6 +521,13 @@ export const executeWhatsappTool = async (
       };
     } catch (error) {
       const code = error instanceof Error ? error.message : '';
+      if (code === 'OUT_OF_SCHEDULE') {
+        return {
+          exito: false,
+          error:
+            'El médico no atiende en ese día u horario. Consulta listar_horarios_disponibles para ofrecer sus horarios reales.',
+        };
+      }
       if (code === 'SLOT_TAKEN') {
         return {
           exito: false,
@@ -416,7 +562,7 @@ export const executeWhatsappTool = async (
 
     const appointment = await prisma.appointment.findFirst({
       where: { id: citaId, patientId: patient.id },
-      include: { doctor: { select: { name: true } } },
+      include: { doctor: { select: { name: true, specialty: true } } },
     });
 
     if (!appointment) {
@@ -443,6 +589,7 @@ export const executeWhatsappTool = async (
       exito: true,
       citaId: appointment.id,
       medico: appointment.doctor.name,
+      especialidad: appointment.doctor.specialty || 'Medicina General',
       fechaHoraMexico: formatMexicoDateTime(appointment.date),
       estado: 'CANCELLED',
       ...buildPortalLinkInfo(Boolean(patient.userId)),
