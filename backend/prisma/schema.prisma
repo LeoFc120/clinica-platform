@@ -27,6 +27,7 @@ model User {
   email     String   @unique
   password  String
   role      Role     @default(RECEPTIONIST)
+  specialty String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -34,6 +35,22 @@ model User {
   appointments          Appointment[] // Citas donde este usuario es el médico
   patient               Patient? // Ficha clínica vinculada si el rol es PATIENT
   clinicalConsultations ClinicalConsultation[] // Consultas registradas por este médico
+  schedules             DoctorSchedule[] // Horarios semanales de atención
+}
+
+model DoctorSchedule {
+  id           String   @id @default(uuid())
+  doctorId     String
+  doctor       User     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  dayOfWeek    Int // 0 = Domingo, 1 = Lunes, 2 = Martes, 3 = Miércoles, 4 = Jueves, 5 = Viernes, 6 = Sábado
+  startTime    String // Formato "HH:mm" (24h), ej. "09:00"
+  endTime      String // Formato "HH:mm" (24h), ej. "14:00"
+  slotDuration Int      @default(30) // Duración de consulta en minutos
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([doctorId, dayOfWeek])
 }
 
 model Patient {

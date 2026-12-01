@@ -1,10 +1,17 @@
 import { Router } from 'express';
-import { getDoctors } from '../controllers/doctor.controller.js';
+import {
+  getDoctors,
+  getDoctorSchedules,
+  upsertDoctorSchedules,
+  getDoctorAvailableSlots,
+} from '../controllers/doctor.controller.js';
 import { verifyToken } from '../middlewares/auth.middleware.js';
 
 const router = Router();
 
-// Endpoint protegido unicamente con JWT existente en develop
 router.get('/', verifyToken, getDoctors);
+router.get('/:id/schedules', verifyToken, getDoctorSchedules);
+router.put('/:id/schedules', verifyToken, upsertDoctorSchedules);
+router.get('/:id/available-slots', verifyToken, getDoctorAvailableSlots);
 
 export default router;
