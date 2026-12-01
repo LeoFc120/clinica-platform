@@ -17,6 +17,7 @@ export const getStaffUsers = async (_req: Request, res: Response): Promise<void>
         name: true,
         email: true,
         role: true,
+        specialty: true,
         createdAt: true,
       },
       orderBy: { createdAt: 'desc' },
@@ -32,7 +33,7 @@ export const getStaffUsers = async (_req: Request, res: Response): Promise<void>
 export const updateStaffUser = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id ?? '').trim();
-    const { name, email, role, password } = req.body;
+    const { name, email, role, specialty, password } = req.body;
 
     if (!id) {
       res.status(400).json({ error: 'ID de usuario inválido' });
@@ -82,12 +83,23 @@ export const updateStaffUser = async (req: Request, res: Response): Promise<void
       hashedPassword = await bcrypt.hash(String(password), salt);
     }
 
+    const effectiveRole = role !== undefined ? role : existing.role;
+    let resolvedSpecialty: string | null | undefined;
+    if (effectiveRole !== 'DOCTOR') {
+      resolvedSpecialty = null;
+    } else if (specialty !== undefined) {
+      resolvedSpecialty = String(specialty).trim() || 'Medicina General';
+    } else if (!existing.specialty) {
+      resolvedSpecialty = 'Medicina General';
+    }
+
     const updated = await prisma.user.update({
       where: { id },
       data: {
         ...(name !== undefined && String(name).trim() ? { name: String(name).trim() } : {}),
         ...(normalizedEmail ? { email: normalizedEmail } : {}),
         ...(role !== undefined ? { role } : {}),
+        ...(resolvedSpecialty !== undefined ? { specialty: resolvedSpecialty } : {}),
         ...(hashedPassword ? { password: hashedPassword } : {}),
       },
       select: {
@@ -95,6 +107,7 @@ export const updateStaffUser = async (req: Request, res: Response): Promise<void
         name: true,
         email: true,
         role: true,
+        specialty: true,
         createdAt: true,
       },
     });
@@ -111,7 +124,7 @@ export const updateStaffUser = async (req: Request, res: Response): Promise<void
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password, name, role } = req.body;
+    const { email, password, name, role, specialty } = req.body;
 
     if (!email || !password || !name) {
       res.status(400).json({ error: 'Faltan campos obligatorios (email, password, name)' });
@@ -141,12 +154,16 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(String(password), salt);
 
+    const assignedSpecialty =
+      assignedRole === 'DOCTOR' ? String(specialty ?? '').trim() || 'Medicina General' : null;
+
     const newUser = await prisma.user.create({
       data: {
         email: normalizedEmail,
         password: hashedPassword,
         name: String(name).trim(),
         role: assignedRole,
+        specialty: assignedSpecialty,
       },
     });
 
@@ -197,6 +214,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         name: user.name,
         email: user.email,
         role: user.role,
+        specialty: user.specialty,
       },
     });
   } catch (error) {
