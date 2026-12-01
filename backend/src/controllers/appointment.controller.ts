@@ -2,6 +2,11 @@ import type { Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma.js';
 import type { AuthRequest } from '../middlewares/auth.middleware.js';
 
+const timeToMinutes = (hhmm: string): number => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+
 // Crear una nueva cita
 export const createAppointment = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
@@ -19,10 +24,58 @@ export const createAppointment = async (req: AuthRequest, res: Response, next: N
 
     // Un doctor solo puede crear citas asignadas a sí mismo
     const assignedDoctorId = role === 'DOCTOR' && userId ? userId : doctorId;
+    const appointmentDate = new Date(date);
+
+    // Validar disponibilidad si el médico ya configuró horarios semanales
+    const doctorTotalSchedules = await prisma.doctorSchedule.count({
+      where: { doctorId: assignedDoctorId },
+    });
+
+    if (doctorTotalSchedules > 0) {
+      const dayOfWeek = appointmentDate.getDay();
+      const requestedMinutes = appointmentDate.getHours() * 60 + appointmentDate.getMinutes();
+
+      const activeDayBlocks = await prisma.doctorSchedule.findMany({
+        where: {
+          doctorId: assignedDoctorId,
+          dayOfWeek,
+          isActive: true,
+        },
+      });
+
+      const fitsInSchedule = activeDayBlocks.some((block) => {
+        const start = timeToMinutes(block.startTime);
+        const end = timeToMinutes(block.endTime);
+        return requestedMinutes >= start && requestedMinutes < end;
+      });
+
+      if (!fitsInSchedule) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'El médico no tiene disponibilidad configurada en ese día u horario.',
+        });
+      }
+    }
+
+    // Evitar doble reserva exacta para el mismo médico
+    const overlappingAppointment = await prisma.appointment.findFirst({
+      where: {
+        doctorId: assignedDoctorId,
+        date: appointmentDate,
+        status: { not: 'CANCELLED' },
+      },
+    });
+
+    if (overlappingAppointment) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'El médico ya tiene una cita agendada en ese horario.',
+      });
+    }
 
     const newAppointment = await prisma.appointment.create({
       data: {
-        date: new Date(date),
+        date: appointmentDate,
         reason,
         patientId,
         doctorId: assignedDoctorId,
@@ -67,7 +120,7 @@ export const getAppointments = async (req: AuthRequest, res: Response, next: Nex
           select: { id: true, firstName: true, lastName: true, phone: true },
         },
         doctor: {
-          select: { id: true, name: true, role: true },
+          select: { id: true, name: true, role: true, specialty: true },
         },
       },
       orderBy: {
@@ -97,7 +150,7 @@ export const getAppointmentById = async (req: AuthRequest, res: Response, next: 
           select: { id: true, firstName: true, lastName: true, phone: true, userId: true },
         },
         doctor: {
-          select: { id: true, name: true, role: true },
+          select: { id: true, name: true, role: true, specialty: true },
         },
       },
     });
@@ -151,7 +204,6 @@ export const updateAppointment = async (req: AuthRequest, res: Response, next: N
       });
     }
 
-    // Un doctor solo puede actualizar sus propias citas y no reasignarlas a otro médico
     if (role === 'DOCTOR') {
       if (existingAppointment.doctorId !== userId) {
         return res.status(403).json({
@@ -167,7 +219,6 @@ export const updateAppointment = async (req: AuthRequest, res: Response, next: N
       }
     }
 
-    // La recepcionista no puede marcar citas como completadas (expediente clínico) ni editar una ya completada
     if (role === 'RECEPTIONIST') {
       if (status === 'COMPLETED' || existingAppointment.status === 'COMPLETED') {
         return res.status(403).json({
