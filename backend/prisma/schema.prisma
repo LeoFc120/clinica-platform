@@ -31,24 +31,32 @@ model User {
   updatedAt DateTime @updatedAt
 
   // Relaciones
-  appointments Appointment[] // Citas donde este usuario es el médico
-  patient      Patient? // Ficha clínica vinculada si el rol es PATIENT
+  appointments          Appointment[] // Citas donde este usuario es el médico
+  patient               Patient? // Ficha clínica vinculada si el rol es PATIENT
+  clinicalConsultations ClinicalConsultation[] // Consultas registradas por este médico
 }
 
 model Patient {
-  id          String   @id @default(uuid())
-  firstName   String
-  lastName    String
-  dateOfBirth DateTime
-  phone       String?  @unique
-  email       String?  @unique
-  userId      String?  @unique
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                     String   @id @default(uuid())
+  firstName              String
+  lastName               String
+  dateOfBirth            DateTime
+  birthPlace             String?
+  sex                    String? // "MASCULINO" | "FEMENINO"
+  phone                  String?  @unique
+  email                  String?  @unique
+  allergies              String? // Campo prioritario: alergias a medicamentos
+  familyHistory          Json? // Antecedentes heredofamiliares (rama materna/paterna)
+  pathologicalHistory    Json? // Enfermedades, cirugías y procedimientos conservadores
+  gynecoObstetricHistory Json? // Condicional: solo si sex === "FEMENINO" (null en hombres)
+  userId                 String?  @unique
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   // Relaciones
-  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  appointments Appointment[]
+  user                  User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointments          Appointment[]
+  clinicalConsultations ClinicalConsultation[]
 }
 
 model Appointment {
@@ -65,6 +73,33 @@ model Appointment {
 
   doctorId String
   doctor   User   @relation(fields: [doctorId], references: [id])
+
+  clinicalConsultation ClinicalConsultation?
+}
+
+// EXPEDIENTE CLINICO: CONSULTAS, RECETAS Y REFERENCIAS (TASK-032 / ADR-008)
+model ClinicalConsultation {
+  id            String       @id @default(uuid())
+  patientId     String
+  patient       Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId      String
+  doctor        User         @relation(fields: [doctorId], references: [id])
+  appointmentId String?      @unique
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  // Privado para DOCTOR / ADMIN (nunca visible para PATIENT)
+  internalNotes String
+
+  // Visible para DOCTOR, ADMIN y PATIENT (solo lectura en portal)
+  diagnosis     String?
+  prescriptions Json? // Lista de medicamentos con dosis, frecuencia, duracion y apariencia
+  referral      Json? // Nota de referencia / interconsulta + fecha de cita de retorno
+  returnDate    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId, createdAt])
 }
 
 // VERIFICACION OTP POR WHATSAPP PARA ALTA DE PACIENTES (TASK-027 / ADR-007)
