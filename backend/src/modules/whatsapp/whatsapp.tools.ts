@@ -8,6 +8,31 @@ const FRONTEND_BASE_URL = (
   process.env.FRONTEND_URL || 'https://clinica-platform-front.vercel.app'
 ).replace(/\/$/, '');
 
+const SPANISH_WEEKDAYS = [
+  'domingo',
+  'lunes',
+  'martes',
+  'miércoles',
+  'jueves',
+  'viernes',
+  'sábado',
+] as const;
+
+const SPANISH_MONTHS = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+] as const;
+
 const normalizePhoneDigits = (phone: string): string => {
   const digits = phone.replace(/\D/g, '');
   if (digits.startsWith('521') && digits.length === 13) {
@@ -53,13 +78,25 @@ const formatMexicoDateTime = (utcDate: Date): string => {
   const dd = String(local.getUTCDate()).padStart(2, '0');
   const hh = String(local.getUTCHours()).padStart(2, '0');
   const min = String(local.getUTCMinutes()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+  const dayName = SPANISH_WEEKDAYS[local.getUTCDay()] ?? '';
+  return `${dayName} ${yyyy}-${mm}-${dd} ${hh}:${min}`;
 };
 
-const getMexicoDayOfWeek = (dateStr: string): number | null => {
+const getMexicoDateDetails = (
+  dateStr: string
+): { dayOfWeek: number; diaSemana: string; fechaLegible: string } | null => {
   const noonUtc = buildMexicoDateUtc(dateStr, 12, 0);
   if (!noonUtc) return null;
-  return noonUtc.getUTCDay(); // 0 = Domingo, 1 = Lunes ... 6 = Sábado
+  const dayOfWeek = noonUtc.getUTCDay();
+  const diaSemana = SPANISH_WEEKDAYS[dayOfWeek] ?? '';
+  const day = noonUtc.getUTCDate();
+  const monthName = SPANISH_MONTHS[noonUtc.getUTCMonth()] ?? '';
+  const year = noonUtc.getUTCFullYear();
+  return {
+    dayOfWeek,
+    diaSemana,
+    fechaLegible: `${diaSemana} ${day} de ${monthName} de ${year}`,
+  };
 };
 
 const buildPortalLinkInfo = (hasWebAccount: boolean) => ({
@@ -85,7 +122,7 @@ export const whatsappToolDeclarations: FunctionDeclaration[] = [
   {
     name: 'listar_horarios_disponibles',
     description:
-      'Lista los médicos disponibles, su especialidad y los horarios libres reales configurados por cada médico (hora de México) para una fecha YYYY-MM-DD.',
+      'Lista los médicos disponibles, su especialidad y los horarios libres reales configurados por cada médico (hora de México) para una fecha YYYY-MM-DD. Siempre respeta exactamente los campos diaSemana y fechaLegible devueltos.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -216,11 +253,12 @@ export const executeWhatsappTool = async (
     const fecha = String(args.fecha ?? '').trim();
     const medicoFiltro = args.medico ? String(args.medico).trim().toLowerCase() : '';
 
-    const dayOfWeek = getMexicoDayOfWeek(fecha);
-    if (dayOfWeek === null) {
+    const dateInfo = getMexicoDateDetails(fecha);
+    if (!dateInfo) {
       return { error: 'Formato de fecha inválido. Usa YYYY-MM-DD.' };
     }
 
+    const { dayOfWeek, diaSemana, fechaLegible } = dateInfo;
     const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
     const doctorsRaw = await prisma.user.findMany({
@@ -253,12 +291,16 @@ export const executeWhatsappTool = async (
       if (isWeekend) {
         return {
           fecha,
+          diaSemana,
+          fechaLegible,
           disponible: false,
           mensaje: 'La clínica atiende únicamente de Lunes a Viernes de 09:00 a 17:00.',
         };
       }
       return {
         fecha,
+        diaSemana,
+        fechaLegible,
         disponible: false,
         mensaje: 'No se encontraron médicos registrados con ese criterio.',
       };
@@ -329,10 +371,22 @@ export const executeWhatsappTool = async (
         }
       }
 
+      const diasAtencion = hasConfiguredSchedules
+        ? Array.from(
+            new Set(
+              schedules
+                .filter((s) => s.isActive)
+                .map((s) => SPANISH_WEEKDAYS[s.dayOfWeek] ?? '')
+                .filter(Boolean)
+            )
+          )
+        : ['lunes', 'martes', 'miércoles', 'jueves', 'viernes'];
+
       return {
         doctorId: doc.id,
         medico: doc.name,
         especialidad: doc.specialty || 'Medicina General',
+        diasQueAtiende: diasAtencion,
         disponibleEseDia: horariosLibres.length > 0,
         horariosLibres,
       };
@@ -346,6 +400,8 @@ export const executeWhatsappTool = async (
     if (isWeekend && !anyCustomSchedule && !anyAvailable) {
       return {
         fecha,
+        diaSemana,
+        fechaLegible,
         disponible: false,
         mensaje: 'La clínica atiende únicamente de Lunes a Viernes de 09:00 a 17:00.',
       };
@@ -353,8 +409,11 @@ export const executeWhatsappTool = async (
 
     return {
       fecha,
+      diaSemana,
+      fechaLegible,
       zonaHoraria: 'America/Mexico_City',
       hayDisponibilidad: anyAvailable,
+      notaCalendario: `La fecha ${fecha} corresponde exactamente al día ${fechaLegible}. No cambies el nombre del día.`,
       medicos: agendaPorMedico,
     };
   }
@@ -372,14 +431,16 @@ export const executeWhatsappTool = async (
     const minuteLocal = timeMatch ? Number(timeMatch[2]) : -1;
     const requestedMinutes = hourLocal * 60 + minuteLocal;
 
-    const dayOfWeek = getMexicoDayOfWeek(fecha);
+    const dateInfo = getMexicoDateDetails(fecha);
 
-    if (!doctorId || dayOfWeek === null || hourLocal < 0) {
+    if (!doctorId || !dateInfo || hourLocal < 0) {
       return {
         exito: false,
         error: 'Parámetros inválidos. Verifica doctorId, fecha (YYYY-MM-DD) y hora (HH:mm).',
       };
     }
+
+    const { dayOfWeek, fechaLegible } = dateInfo;
 
     const slotStartUtc = buildMexicoDateUtc(fecha, hourLocal, minuteLocal)!;
     if (slotStartUtc.getTime() <= Date.now()) {
@@ -514,6 +575,7 @@ export const executeWhatsappTool = async (
         paciente: `${result.patient.firstName} ${result.patient.lastName}`.trim(),
         medico: result.doctor.name,
         especialidad: result.doctor.specialty || 'Medicina General',
+        fechaLegible,
         fechaHoraMexico: formatMexicoDateTime(result.appointment.date),
         motivo: result.appointment.reason,
         estado: result.appointment.status,
